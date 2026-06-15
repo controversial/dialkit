@@ -2,7 +2,6 @@ import { useState, useContext, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { DialStore, ControlMeta, PanelConfig, SpringConfig, TransitionConfig } from '../store/DialStore';
 import { ShortcutContext } from './ShortcutListener';
-import { ShortcutsMenu } from './ShortcutsMenu';
 import { ICON_CLIPBOARD, ICON_CHECK, ICON_ADD_PRESET } from '../icons';
 import { Folder } from './Folder';
 import { Slider } from './Slider';
@@ -14,48 +13,19 @@ import { SelectControl } from './SelectControl';
 import { ColorControl } from './ColorControl';
 import { PresetManager } from './PresetManager';
 
-interface PanelProps {
+interface PanelControlsProps {
   panel: PanelConfig;
-  defaultOpen?: boolean;
-  inline?: boolean;
 }
 
-export function Panel({ panel, defaultOpen = true, inline = false }: PanelProps) {
-  const [copied, setCopied] = useState(false);
-  const [isPanelOpen, setIsPanelOpen] = useState(defaultOpen);
+/** Subscribes to a single panel's values and renders its control tree. */
+export function PanelControls({ panel }: PanelControlsProps) {
   const shortcutCtx = useContext(ShortcutContext);
-  const hasShortcuts = Object.keys(panel.shortcuts).length > 0;
 
-  // Subscribe to panel value changes
   const values = useSyncExternalStore(
     (cb) => DialStore.subscribe(panel.id, cb),
     () => DialStore.getValues(panel.id),
     () => DialStore.getValues(panel.id)
   );
-
-  const presets = DialStore.getPresets(panel.id);
-  const activePresetId = DialStore.getActivePresetId(panel.id);
-
-  const handleAddPreset = () => {
-    const nextNum = presets.length + 2;
-    DialStore.savePreset(panel.id, `Version ${nextNum}`);
-  };
-
-  const handleCopy = () => {
-    const jsonStr = JSON.stringify(values, null, 2);
-
-    const instruction = `Update the useDialKit configuration for "${panel.name}" with these values:
-
-\`\`\`json
-${jsonStr}
-\`\`\`
-
-Apply these values as the new defaults in the useDialKit call.`;
-
-    navigator.clipboard.writeText(instruction);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
 
   const renderControl = (control: ControlMeta) => {
     const value = values[control.path];
@@ -167,34 +137,80 @@ Apply these values as the new defaults in the useDialKit call.`;
     }
   };
 
-  const renderControls = () => {
-    return panel.controls.map(renderControl);
+  return <>{panel.controls.map(renderControl)}</>;
+}
+
+interface PanelProps {
+  panels: PanelConfig[];
+  defaultOpen?: boolean;
+  inline?: boolean;
+  /** Overrides the root header title when more than one panel is shown. */
+  title?: string;
+}
+
+export function Panel({ panels, defaultOpen = true, inline = false, title }: PanelProps) {
+  const [copied, setCopied] = useState(false);
+  const single = panels.length === 1 ? panels[0] : null;
+
+  // Subscribe only when there is exactly one panel so presets re-render on change.
+  // With multiple panels each PanelControls instance subscribes for itself.
+  useSyncExternalStore(
+    (cb) => (single ? DialStore.subscribe(single.id, cb) : () => {}),
+    () => (single ? DialStore.getValues(single.id) : null),
+    () => (single ? DialStore.getValues(single.id) : null)
+  );
+
+  const presets = single ? DialStore.getPresets(single.id) : [];
+  const activePresetId = single ? DialStore.getActivePresetId(single.id) : null;
+
+  const handleAddPreset = () => {
+    if (!single) return;
+    const nextNum = presets.length + 2;
+    DialStore.savePreset(single.id, `Version ${nextNum}`);
   };
 
-  const iconTransition = { type: 'spring' as const, visualDuration: 0.4, bounce: 0.1 };
+  const handleCopy = () => {
+    const sections = panels
+      .map((p) => {
+        const jsonStr = JSON.stringify(DialStore.getValues(p.id), null, 2);
+        return `"${p.name}":\n\n\`\`\`json\n${jsonStr}\n\`\`\``;
+      })
+      .join('\n\n');
+
+    const subject = single ? `"${single.name}"` : `${panels.length} panels`;
+    const instruction = `Update the useDialKit configuration for ${subject} with these values:\n\n${sections}\n\nApply these values as the new defaults in the useDialKit call${single ? '' : 's'}.`;
+
+    navigator.clipboard.writeText(instruction);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
 
   const toolbar = (
     <>
-      <motion.button
-        className="dialkit-toolbar-add"
-        onClick={handleAddPreset}
-        title="Add preset"
-        whileTap={{ scale: 0.9 }}
-        transition={{ type: 'spring', visualDuration: 0.15, bounce: 0.3 }}
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-          {ICON_ADD_PRESET.map((d, i) => (
-            <path key={i} d={d} />
-          ))}
-        </svg>
-      </motion.button>
+      {single && (
+        <motion.button
+          className="dialkit-toolbar-add"
+          onClick={handleAddPreset}
+          title="Add preset"
+          whileTap={{ scale: 0.9 }}
+          transition={{ type: 'spring', visualDuration: 0.15, bounce: 0.3 }}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            {ICON_ADD_PRESET.map((d, i) => (
+              <path key={i} d={d} />
+            ))}
+          </svg>
+        </motion.button>
+      )}
 
-      <PresetManager
-        panelId={panel.id}
-        presets={presets}
-        activePresetId={activePresetId}
-        onAdd={handleAddPreset}
-      />
+      {single && (
+        <PresetManager
+          panelId={single.id}
+          presets={presets}
+          activePresetId={activePresetId}
+          onAdd={handleAddPreset}
+        />
+      )}
 
       <motion.button
         className="dialkit-toolbar-add"
@@ -245,10 +261,22 @@ Apply these values as the new defaults in the useDialKit call.`;
     </>
   );
 
+  const rootTitle = title ?? (single ? single.name : panels.map((p) => p.name).join(' / '));
+
+  const body = single ? (
+    <PanelControls panel={single} />
+  ) : (
+    panels.map((p) => (
+      <Folder key={p.id} title={p.name} defaultOpen>
+        <PanelControls panel={p} />
+      </Folder>
+    ))
+  );
+
   return (
     <div className="dialkit-panel-wrapper">
-      <Folder title={panel.name} defaultOpen={defaultOpen} isRoot={true} inline={inline} onOpenChange={setIsPanelOpen} toolbar={toolbar}>
-        {renderControls()}
+      <Folder title={rootTitle} defaultOpen={defaultOpen} isRoot={true} inline={inline} toolbar={toolbar}>
+        {body}
       </Folder>
     </div>
   );

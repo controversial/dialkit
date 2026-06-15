@@ -23,9 +23,11 @@ interface DialRootProps {
   mode?: DialMode;
   theme?: DialTheme;
   productionEnabled?: boolean;
+  /** Root header title to use when multiple useDialKit panels are merged into one window. */
+  title?: string;
 }
 
-export function DialRoot({ position = 'top-right', defaultOpen = true, mode = 'popover', theme = 'system', productionEnabled = isDevDefault }: DialRootProps) {
+export function DialRoot({ position = 'top-right', defaultOpen = true, mode = 'popover', theme = 'system', productionEnabled = isDevDefault, title }: DialRootProps) {
   if (!productionEnabled) return null;
   const scopeId = useDialScope();
   const [allPanels, setAllPanels] = useState<PanelConfig[]>([]);
@@ -165,9 +167,7 @@ export function DialRoot({ position = 'top-right', defaultOpen = true, mode = 'p
         onPointerMove={!inline ? handlePointerMove : undefined}
         onPointerUp={!inline ? handlePointerUp : undefined}
       >
-        {panels.map((panel) => (
-          <Panel key={panel.id} panel={panel} defaultOpen={inline || defaultOpen} inline={inline} />
-        ))}
+        <Panel panels={panels} defaultOpen={inline || defaultOpen} inline={inline} title={title} />
       </div>
     </div>
   </ShortcutListener>
